@@ -1,0 +1,23 @@
+[package]
+name = "inlinecc"
+version = "0.1.0-rc0"
+edition = "2024"
+authors = ["Zhang Li <richox@apache.org>"]
+description = "Runtime C code generation with seamless Rust interoperability and no external toolchain dependency, built on cranelift"
+license = "MIT"
+readme = "README.md"
+keywords = ["jit", "codegen", "cranelift", "compiler", "ffi"]
+categories = ["compilers", "development-tools::ffi"]
+default-run = "inlinecc"
+
+[dependencies]
+thiserror = "2"
+cranelift = "0.138.1"
+cranelift-codegen = "0.138.1"
+cranelift-frontend = "0.138.1"
+cranelift-jit = "0.138.1"
+cranelift-module = "0.138.1"
+cranelift-native = "0.138.1"
+peg = "0.8.6"
+libloading = "0.8"
+
