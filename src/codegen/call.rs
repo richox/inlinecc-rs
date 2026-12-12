@@ -531,49 +531,102 @@ impl<'a> FnGen<'a> {
             sig.params.push(AbiParam::new(self.vty(v)));
             call_args.push(v);
         }
-        for _ in named..named + crate::os::variadic_padding(named) {
-            sig.params.push(AbiParam::new(types::I64));
-            call_args.push(self.bcx.ins().iconst(types::I64, 0));
-        }
-        // Stack-slot bookkeeping: long double gets its platform alignment.
-        let mut stack_off = 0usize;
-        for (i, a) in args.iter().enumerate().skip(named) {
-            if matches!(arg_tys[i].strip_qual(), Ty::LongDouble) {
-                let words = self.load_long_double(*a);
-                for (j, w) in words.into_iter().enumerate() {
-                    if crate::os::LD_SIZE == 16 && j == 0 && stack_off % 16 != 0 {
+        if crate::os::VARIADIC_STACK_SLOTS {
+            // Apple arm64: variadic arguments travel on the stack as 8-byte
+            // integer slots. Padding soaks up the argument registers, and
+            // floats ride as integer bit patterns — a real F64 parameter
+            // would land in a floating-point register where the callee's
+            // va_list never looks.
+            for _ in named..named + crate::os::variadic_padding(named) {
+                sig.params.push(AbiParam::new(types::I64));
+                call_args.push(self.bcx.ins().iconst(types::I64, 0));
+            }
+            // Stack-slot bookkeeping: long double gets its platform alignment.
+            let mut stack_off = 0usize;
+            for (i, a) in args.iter().enumerate().skip(named) {
+                if matches!(arg_tys[i].strip_qual(), Ty::LongDouble) {
+                    let words = self.load_long_double(*a);
+                    for (j, w) in words.into_iter().enumerate() {
+                        if crate::os::LD_SIZE == 16 && j == 0 && stack_off % 16 != 0 {
+                            sig.params.push(AbiParam::new(types::I64));
+                            call_args.push(self.bcx.ins().iconst(types::I64, 0));
+                            stack_off += 8;
+                        }
                         sig.params.push(AbiParam::new(types::I64));
-                        call_args.push(self.bcx.ins().iconst(types::I64, 0));
+                        call_args.push(w);
                         stack_off += 8;
                     }
-                    sig.params.push(AbiParam::new(types::I64));
-                    call_args.push(w);
-                    stack_off += 8;
+                    continue;
                 }
-                continue;
-            }
-            if arg_tys[i].is_aggregate() {
-                return Err("struct arguments to variadic functions not supported".into());
-            }
-            stack_off += 8;
-            // Variadic arguments travel on the stack as 8-byte slots. They
-            // must go through the integer register file: a real F64
-            // parameter would land in a floating-point register where the
-            // callee's va_list never looks. Doubles ride as bit patterns
-            // and read back correctly by %f.
-            let vt = self.vty(*a);
-            let v = match vt {
-                types::F64 => self.bcx.ins().bitcast(types::I64, bc_flags(), *a),
-                types::F32 => {
-                    // Default argument promotion: float rides as double.
-                    let d = self.bcx.ins().fpromote(types::F64, *a);
-                    self.bcx.ins().bitcast(types::I64, bc_flags(), d)
+                if arg_tys[i].is_aggregate() {
+                    return Err("struct arguments to variadic functions not supported".into());
                 }
-                _ if vt.bits() < 64 => self.extend_to(*a, vt, types::I64, true),
-                _ => *a,
-            };
-            sig.params.push(AbiParam::new(types::I64));
-            call_args.push(v);
+                stack_off += 8;
+                let vt = self.vty(*a);
+                let v = match vt {
+                    types::F64 => self.bcx.ins().bitcast(types::I64, bc_flags(), *a),
+                    types::F32 => {
+                        // Default argument promotion: float rides as double.
+                        let d = self.bcx.ins().fpromote(types::F64, *a);
+                        self.bcx.ins().bitcast(types::I64, bc_flags(), d)
+                    }
+                    _ if vt.bits() < 64 => self.extend_to(*a, vt, types::I64, true),
+                    _ => *a,
+                };
+                sig.params.push(AbiParam::new(types::I64));
+                call_args.push(v);
+            }
+        } else {
+            // SysV / AAPCS64: variadic arguments travel like named ones,
+            // under the default argument promotions — floats keep their
+            // registers (`%f` reads the SSE file on x86_64) and narrow
+            // integers widen to int.
+            for (i, a) in args.iter().enumerate().skip(named) {
+                if matches!(arg_tys[i].strip_qual(), Ty::LongDouble) {
+                    // SysV: long double variadic arguments travel on the
+                    // stack in 16-byte-aligned slots. Exhaust the integer
+                    // registers first, then pad so the value lands aligned.
+                    let int_regs = sig
+                        .params
+                        .iter()
+                        .filter(|p| !p.value_type.is_float())
+                        .count();
+                    for _ in int_regs..6 {
+                        sig.params.push(AbiParam::new(types::I64));
+                        call_args.push(self.bcx.ins().iconst(types::I64, 0));
+                    }
+                    // The first stack slot is 16-byte-aligned; every other
+                    // one is not, so pad out an odd slot count.
+                    let stack_slots = sig
+                        .params
+                        .iter()
+                        .filter(|p| !p.value_type.is_float())
+                        .count()
+                        .saturating_sub(6);
+                    if stack_slots % 2 == 1 {
+                        sig.params.push(AbiParam::new(types::I64));
+                        call_args.push(self.bcx.ins().iconst(types::I64, 0));
+                    }
+                    for w in self.load_long_double(*a) {
+                        sig.params.push(AbiParam::new(types::I64));
+                        call_args.push(w);
+                    }
+                    continue;
+                }
+                if arg_tys[i].is_aggregate() {
+                    return Err("struct arguments to variadic functions not supported".into());
+                }
+                let vt = self.vty(*a);
+                let v = match vt {
+                    types::F32 => self.bcx.ins().fpromote(types::F64, *a),
+                    _ if vt.bits() < 64 && vt.is_int() => {
+                        self.extend_to(*a, vt, types::I64, true)
+                    }
+                    _ => *a,
+                };
+                sig.params.push(AbiParam::new(self.vty(v)));
+                call_args.push(v);
+            }
         }
         if *ret_ty != Ty::Void {
             sig.returns.push(AbiParam::new(ret_ty.clif_type()));

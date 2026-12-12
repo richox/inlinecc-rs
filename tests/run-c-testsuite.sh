@@ -42,32 +42,31 @@ run_one() {
 
     if ! "$INLINECC_BIN" "$CASE_SRC" 1>"$TEMPDIR/stdout" 2>"$TEMPDIR/stderr"; then
         let NUM_ERROR+=1
-        if [ "$DETAILED" -eq 1 ]; then
-            echo "actual stdout:"
-            echo "========================================"
-            echo "$(cat "$TEMPDIR/stdout")"
-            echo
-            echo "actual stderr:"
-            echo "========================================"
-            echo "$(cat "$TEMPDIR/stderr")"
-            echo
-        fi
+        # Keep the failure visible in summary mode too: CI logs need the
+        # reason, not just the case name.
+        echo "actual stdout:"
+        echo "========================================"
+        cat "$TEMPDIR/stdout"
+        echo
+        echo "actual stderr:"
+        echo "========================================"
+        cat "$TEMPDIR/stderr"
+        echo
         echo "[ERROR] $CASE_SRC"
         return 1
     fi
 
     if [ -f "$CASE_EXPECTED" ] && [ "$(cat "$TEMPDIR/stdout")" != "$(cat "$CASE_EXPECTED")" ]; then
         let NUM_UNMATCHED+=1
-        if [ "$DETAILED" -eq 1 ]; then
-            echo "expected stdout:"
-            echo "========================================"
-            echo "$(cat "$CASE_EXPECTED")"
-            echo
-            echo "actual stdout:"
-            echo "========================================"
-            echo "$(cat "$TEMPDIR/stdout")"
-            echo
-        fi
+        # Keep the diff visible in summary mode too: CI logs need it.
+        echo "expected stdout:"
+        echo "========================================"
+        cat "$CASE_EXPECTED"
+        echo
+        echo "actual stdout:"
+        echo "========================================"
+        cat "$TEMPDIR/stdout"
+        echo
         echo "[UNMATCHED] $CASE_SRC"
         return 2
     fi

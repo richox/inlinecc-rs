@@ -67,7 +67,16 @@ impl Driver {
                         return Ok(());
                     }
                 }
-                let v = self.eval_if(body)?;
+                let v = self.eval_if(body).map_err(|e| {
+                    format!(
+                        "{e} in `#if {}` ({})",
+                        body.iter()
+                            .map(|t| t.text().to_string())
+                            .collect::<Vec<_>>()
+                            .join(" "),
+                        self.loc()
+                    )
+                })?;
                 if name == "if" {
                     self.conditionals.push(Conditional {
                         active: v,
@@ -268,17 +277,33 @@ impl Driver {
             match &body[i] {
                 Tok::Ident(n) if n == "defined" => {
                     i += 1;
+                    while matches!(body.get(i), Some(Tok::Space | Tok::Newline | Tok::Splice)) {
+                        i += 1;
+                    }
                     let paren = matches!(body.get(i), Some(Tok::Punct(p)) if p == "(");
                     if paren {
                         i += 1;
+                        while matches!(body.get(i), Some(Tok::Space | Tok::Newline | Tok::Splice)) {
+                            i += 1;
+                        }
                     }
                     if let Some(Tok::Ident(name)) = body.get(i) {
                         let v = self.macros.contains_key(name.as_str()) as i64;
                         out.push(Tok::Number(v.to_string()));
                         i += 1;
+                    } else {
+                        // Malformed `defined`: keep it so the evaluator can
+                        // report the bad expression instead of silently
+                        // treating the operand as a macro call.
+                        out.push(Tok::Ident("defined".into()));
                     }
-                    if paren && matches!(body.get(i), Some(Tok::Punct(p)) if p == ")") {
-                        i += 1;
+                    if paren {
+                        while matches!(body.get(i), Some(Tok::Space | Tok::Newline | Tok::Splice)) {
+                            i += 1;
+                        }
+                        if matches!(body.get(i), Some(Tok::Punct(p)) if p == ")") {
+                            i += 1;
+                        }
                     }
                 }
                 Tok::Ident(n)

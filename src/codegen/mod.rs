@@ -87,15 +87,42 @@ pub fn register_symbol(name: &str, ptr: *const u8) {
         .insert(name.to_string(), ptr as usize);
 }
 
+/// Libraries searched after the process image. On Linux the math
+/// functions live in `libm.so.6` &co., which the host binary does not
+/// necessarily have in its global scope.
+#[cfg(target_os = "linux")]
+fn fallback_libs() -> &'static [libloading::Library] {
+    static LIBS: std::sync::OnceLock<Vec<libloading::Library>> = std::sync::OnceLock::new();
+    LIBS.get_or_init(|| {
+        ["libm.so.6", "libpthread.so.0", "libdl.so.2", "librt.so.1"]
+            .iter()
+            .filter_map(|n| unsafe { libloading::Library::new(*n).ok() })
+            .collect()
+    })
+}
+
+#[cfg(not(target_os = "linux"))]
+fn fallback_libs() -> &'static [libloading::Library] {
+    static LIBS: std::sync::OnceLock<Vec<libloading::Library>> = std::sync::OnceLock::new();
+    LIBS.get_or_init(Vec::new)
+}
+
 pub(crate) fn lookup_symbol(name: &str) -> Option<*const u8> {
     if let Some(p) = registry().lock().unwrap().get(name) {
         return Some(*p as *const u8);
     }
     unsafe {
         // `get` copies the pointer out; the symbol stays valid because
-        // `host_lib` never unloads.
-        let sym = host_lib().get::<*mut c_void>(name.as_bytes()).ok()?;
-        Some(*sym as *const u8)
+        // `host_lib` and `fallback_libs` never unload.
+        if let Ok(sym) = host_lib().get::<*mut c_void>(name.as_bytes()) {
+            return Some(*sym as *const u8);
+        }
+        for lib in fallback_libs() {
+            if let Ok(sym) = lib.get::<*mut c_void>(name.as_bytes()) {
+                return Some(*sym as *const u8);
+            }
+        }
+        None
     }
 }
 

@@ -95,27 +95,31 @@ pub(crate) fn encode_f80(bits: u64) -> [u8; 16] {
             (((sign << 15) as u16 | e as u16), (1 << 63) | (f << 11))
         }
     } else {
-        let e = exp - 1023 + 16383;
+        let e = exp as i64 - 1023 + 16383;
         (
-            ((sign << 15) | e) as u16,
+            (((sign as i64) << 15) | e) as u16,
             0x8000_0000_0000_0000 | (frac << 11),
         )
     };
     let mut out = [0u8; 16];
-    out[0..2].copy_from_slice(&word.to_le_bytes());
-    out[2..10].copy_from_slice(&mant.to_le_bytes());
+    // x87 extended in memory is little-endian: significand first, then
+    // the sign/exponent word — bytes 8-9, not 0-1.
+    out[0..8].copy_from_slice(&mant.to_le_bytes());
+    out[8..10].copy_from_slice(&word.to_le_bytes());
     out
 }
 
 /// Decode an x87 80-bit `long double` (10 significant bytes) to `double`.
 #[allow(dead_code)]
 pub(crate) fn decode_f80(bytes: &[u8]) -> f64 {
-    let mut w = [0u8; 2];
-    w.copy_from_slice(&bytes[0..2]);
-    let word = u16::from_le_bytes(w) as u64;
+    // Little-endian x87 layout: significand in bytes 0-7, sign/exponent
+    // in bytes 8-9.
     let mut m = [0u8; 8];
-    m.copy_from_slice(&bytes[2..10]);
+    m.copy_from_slice(&bytes[0..8]);
     let mant = u64::from_le_bytes(m);
+    let mut w = [0u8; 2];
+    w.copy_from_slice(&bytes[8..10]);
+    let word = u16::from_le_bytes(w) as u64;
     let sign = (word >> 15) & 1;
     let exp = word & 0x7fff;
     if exp == 0 {
@@ -229,4 +233,26 @@ fn pack_double(sign: u64, e: i64, frac: u64) -> f64 {
         return f64::from_bits(sign << 63);
     }
     f64::from_bits((sign << 63) | ((e as u64) << 52) | (frac & 0x000f_ffff_ffff_ffff))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn f80_layout_is_significand_first() {
+        // x87 extended in memory: significand in bytes 0-7 (little-endian,
+        // with the explicit integer bit), sign/exponent in bytes 8-9.
+        let b = encode_f80(1.0f64.to_bits());
+        assert_eq!(&b[0..8], &[0, 0, 0, 0, 0, 0, 0, 0x80]);
+        assert_eq!(&b[8..10], &[0xff, 0x3f]);
+    }
+
+    #[test]
+    fn f80_roundtrips_doubles() {
+        for v in [0.0f64, -0.0, 1.0, -31.1, 12.34, 1e300, f64::MIN_POSITIVE] {
+            let back = decode_f80(&encode_f80(v.to_bits()));
+            assert_eq!(back, v, "{v}");
+        }
+    }
 }

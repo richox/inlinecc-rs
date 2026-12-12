@@ -169,6 +169,26 @@ mod tests {
     }
 
     #[test]
+    fn defined_with_spaces_and_multi_token_macro() {
+        // `defined X` / `defined ( X )` must not expand X, even when X is a
+        // macro that expands to several tokens (glibc's features.h relies on
+        // `defined __extern_inline` in a long `&&` chain).
+        let out = pp(
+            "#define __extern_inline extern __inline\n\
+             #if defined __extern_inline && ! defined __NO_INLINE__\n\
+             yes\n\
+             #else\n\
+             no\n\
+             #endif\n\
+             #if defined ( __extern_inline )\n\
+             paren\n\
+             #endif\n",
+        );
+        assert!(out.contains("yes"), "{out}");
+        assert!(out.contains("paren"), "{out}");
+    }
+
+    #[test]
     fn builtins_survive() {
         let out = pp("#define va_arg(ap, t) __builtin_va_arg(ap, t)\nx = va_arg(ap, int);\n");
         assert!(out.contains("__builtin_va_arg(ap, int)"), "{out}");

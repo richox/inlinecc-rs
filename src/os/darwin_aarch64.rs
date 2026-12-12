@@ -29,6 +29,10 @@
 pub const LD_SIZE: u64 = 8;
 pub const LD_ALIGN: u64 = 8;
 
+/// Apple arm64: variadic arguments ride the stack as 8-byte integer
+/// slots — floats must be bitcast to integers to get them there.
+pub const VARIADIC_STACK_SLOTS: bool = true;
+
 /// Dummy parameters that soak up the argument registers after the named
 /// ones, so the variadic arguments land on the stack.
 pub fn variadic_padding(named: usize) -> usize {

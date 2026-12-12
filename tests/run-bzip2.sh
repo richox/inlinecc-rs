@@ -4,10 +4,9 @@
 #
 # usage: run-bzip2.sh [include-dir]
 #
-# The engine always searches the project's include/ first; the system
-# headers fill in the POSIX bits it does not ship (fcntl.h, unistd.h,
-# sys/*). Without an argument the script uses the platform's system
-# headers (the macOS SDK via xcrun, /usr/include on Linux).
+# The engine always searches the project's include/ first, and those
+# bundled headers cover everything bzip2.c needs. Pass a directory to
+# also search the platform's system headers.
 
 WORKDIR="$(realpath "$(dirname "$0")/../")"
 INLINECC_BIN="$WORKDIR/target/release/inlinecc"
@@ -18,13 +17,8 @@ cargo build --release --manifest-path "$WORKDIR/Cargo.toml" >/dev/null || exit 1
 
 if [ "$#" -ge 1 ]; then
     INCLUDES=(-I "$1")
-elif [ "$(uname)" = "Darwin" ]; then
-    INCLUDES=(-I "$(xcrun --show-sdk-path)/usr/include")
 else
-    INCLUDES=(-I /usr/include)
-    for d in /usr/include/"$(uname -m)"-linux-gnu; do
-        [ -d "$d" ] && INCLUDES+=(-I "$d")
-    done
+    INCLUDES=()
 fi
 
 TEMPDIR="$(mktemp -d /tmp/inlinecc-bzip2.XXXXXX)"

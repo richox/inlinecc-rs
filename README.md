@@ -61,9 +61,10 @@ compiler. No subprocesses, no temporary files: the C source is a string, and
 the result runs in-process.
 
 The engine always searches the bundled minimal libc headers (`include/`)
-first. Programs that need more than they declare — `tests/c-monolithic/bzip2.c`,
-for example — fall back to the platform's system headers through `-I`: the
-macOS SDK (`$(xcrun --show-sdk-path)/usr/include`) or `/usr/include` on Linux.
+first; they cover the standard library surface, `tests/c-monolithic/bzip2.c`
+included. For anything beyond them, pass the platform's system headers
+through `-I`: the macOS SDK (`$(xcrun --show-sdk-path)/usr/include`) or
+`/usr/include` on Linux.
 
 ```rust
 use inlinecc::InlineCCEngine;
@@ -102,12 +103,11 @@ program. The CLI is the same story for a single file:
 $ cargo run --release -- tests/c-monolithic/bzip2.c --help
 ```
 
-Compress and decompress with the in-process bzip2 (`-I` points at the system
-SDK headers on macOS):
+Compress and decompress with the in-process bzip2:
 
 ```console
-$ target/release/inlinecc -I /Library/Developer/CommandLineTools/SDKs/MacOSX26.0.sdk/usr/include tests/c-monolithic/bzip2.c <README.md >README.md.bz2
-$ target/release/inlinecc -I /Library/Developer/CommandLineTools/SDKs/MacOSX26.0.sdk/usr/include tests/c-monolithic/bzip2.c -d <README.md.bz2 >README.md.decompressed
+$ target/release/inlinecc tests/c-monolithic/bzip2.c <README.md >README.md.bz2
+$ target/release/inlinecc tests/c-monolithic/bzip2.c -d <README.md.bz2 >README.md.decompressed
 ```
 
 ## Platform support

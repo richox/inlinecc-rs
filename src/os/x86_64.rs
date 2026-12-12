@@ -35,6 +35,10 @@ use std::sync::Mutex;
 pub const LD_SIZE: u64 = 16;
 pub const LD_ALIGN: u64 = 16;
 
+/// SysV passes variadic arguments like named ones — floats stay floats
+/// and land in the SSE registers, where printf's `%f` looks.
+pub const VARIADIC_STACK_SLOTS: bool = false;
+
 pub fn variadic_padding(_named: usize) -> usize {
     0
 }
@@ -49,13 +53,17 @@ pub fn ld_to_f64_bits(bytes: &[u8]) -> u64 {
 }
 
 
-/// `movabs rax, <target>; mov al, 8; jmp rax` — 16 bytes.
+/// `mov al, 8; movabs rax, <target>; jmp rax` — 16 bytes.
+///
+/// `mov al` must come first: after `movabs rax, <target>` it would
+/// overwrite the low byte of the jump address. AL = 8 tells a SysV
+/// variadic callee that all eight SSE registers hold arguments.
 fn write_stub(buf: &mut [u8; 16], target: usize) {
-    buf[0] = 0x48;
-    buf[1] = 0xb8;
-    buf[2..10].copy_from_slice(&(target as u64).to_le_bytes());
-    buf[10] = 0xb0;
-    buf[11] = 8;
+    buf[0] = 0xb0;
+    buf[1] = 8;
+    buf[2] = 0x48;
+    buf[3] = 0xb8;
+    buf[4..12].copy_from_slice(&(target as u64).to_le_bytes());
     buf[12] = 0xff;
     buf[13] = 0xe0;
 }
@@ -73,7 +81,7 @@ unsafe impl Send for StubPage {}
 
 static STUBS: Mutex<Option<StubPage>> = Mutex::new(None);
 
-extern "C" {
+unsafe extern "C" {
     fn mmap(
         addr: *mut c_void,
         len: usize,
@@ -127,17 +135,13 @@ pub fn variadic_entry(target: *const u8) -> *const u8 {
     addr as *const u8
 }
 
-/// SysV: aggregates up to 16 bytes split into register classes —
-/// homogeneous floats in SSE registers, everything else as integer words
-/// (mixed int/float members under 16 bytes are simplified to integer
-/// words; larger aggregates go by hidden pointer).
-pub fn classify(size: u64, hfa: Option<(usize, bool)>) -> super::ArgClass {
+/// SysV has no homogeneous-float-aggregate class (that is AAPCS64): an
+/// aggregate up to 16 bytes travels as integer words, larger ones by
+/// hidden pointer. Both sides of a call are JIT-compiled C here, so the
+/// integer-word convention is self-consistent — the one divergence from
+/// real SysV is a float aggregate handed to a non-JIT callee.
+pub fn classify(size: u64, _hfa: Option<(usize, bool)>) -> super::ArgClass {
     use super::ArgClass;
-    if let Some((n, f64)) = hfa {
-        if n >= 1 && n <= 4 {
-            return ArgClass::Hfa { n, f64 };
-        }
-    }
     if size <= 16 {
         ArgClass::Direct {
             words: ((size + 7) / 8) as usize,

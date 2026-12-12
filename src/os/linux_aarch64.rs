@@ -29,6 +29,9 @@ use super::{decode_f128, encode_f128};
 pub const LD_SIZE: u64 = 16;
 pub const LD_ALIGN: u64 = 16;
 
+/// AAPCS64 passes variadic arguments like named ones; floats stay floats.
+pub const VARIADIC_STACK_SLOTS: bool = false;
+
 pub fn variadic_padding(_named: usize) -> usize {
     0
 }
