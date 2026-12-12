@@ -252,6 +252,11 @@ impl InlineCCEngine {
 
     /// Look up a compiled function. `F` must be an `extern "C" fn` pointer
     /// type matching the C signature.
+    ///
+    /// # Safety contract
+    /// `F` is trusted, not checked: a signature that disagrees with the C
+    /// prototype is undefined behavior. Use [`InlineCCEngine::sig`] to
+    /// inspect the C side first if in doubt.
     pub fn get_fn<F: Copy>(&mut self, name: &str) -> Result<JittedFn<F>> {
         assert_eq!(std::mem::size_of::<F>(), std::mem::size_of::<*const u8>());
         let ptr = self

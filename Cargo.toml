@@ -9,6 +9,7 @@ repository = "https://github.com/richox/inlinecc-rs"
 readme = "README.md"
 keywords = ["jit", "codegen", "cranelift", "compiler", "ffi"]
 categories = ["compilers", "development-tools::ffi"]
+exclude = [".github/", ".idea/"]
 default-run = "inlinecc"
 
 [dependencies]

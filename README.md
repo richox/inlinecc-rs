@@ -60,6 +60,11 @@ The full pipeline — preprocess, parse, JIT, run — never touches the system C
 compiler. No subprocesses, no temporary files: the C source is a string, and
 the result runs in-process.
 
+The engine always searches the bundled minimal libc headers (`include/`)
+first. Programs that need more than they declare — `tests/c-monolithic/bzip2.c`,
+for example — fall back to the platform's system headers through `-I`: the
+macOS SDK (`$(xcrun --show-sdk-path)/usr/include`) or `/usr/include` on Linux.
+
 ```rust
 use inlinecc::InlineCCEngine;
 
@@ -85,6 +90,11 @@ let hello_world_fn = engine.get_fn::<extern "C" fn() -> ()>("hello_world")?;
 hello_world_fn.call(); // <- outputs "Welcome Rich!"
 ```
 
+`get_fn` and `register_fn` trust the `extern "C"` type you pass: the signature
+is not checked against the C prototype, and a mismatch is undefined behavior.
+`sig` reports the C-side parameter count and whether it returns `void`, if you
+want to check it yourself.
+
 See `examples/hello.rs` (and the other files in `examples/`) for the full
 program. The CLI is the same story for a single file:
 
@@ -99,6 +109,15 @@ SDK headers on macOS):
 $ target/release/inlinecc -I /Library/Developer/CommandLineTools/SDKs/MacOSX26.0.sdk/usr/include tests/c-monolithic/bzip2.c <README.md >README.md.bz2
 $ target/release/inlinecc -I /Library/Developer/CommandLineTools/SDKs/MacOSX26.0.sdk/usr/include tests/c-monolithic/bzip2.c -d <README.md.bz2 >README.md.decompressed
 ```
+
+## Platform support
+
+- aarch64 macOS
+- aarch64 Linux
+- x86_64 Linux
+
+Other targets do not compile: the calling-convention code lives in `src/os/`
+(`darwin_aarch64.rs`, `linux_aarch64.rs`, `x86_64.rs`).
 
 ## Status and roadmap
 
