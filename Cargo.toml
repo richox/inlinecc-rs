@@ -5,6 +5,7 @@ edition = "2024"
 authors = ["Zhang Li <richox@apache.org>"]
 description = "Runtime C code generation with seamless Rust interoperability and no external toolchain dependency, built on cranelift"
 license = "MIT"
+repository = "https://github.com/richox/inlinecc-rs"
 readme = "README.md"
 keywords = ["jit", "codegen", "cranelift", "compiler", "ffi"]
 categories = ["compilers", "development-tools::ffi"]

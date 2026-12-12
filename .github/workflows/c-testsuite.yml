@@ -2,7 +2,7 @@ name: c-testsuite
 
 on:
   push:
-    branches: [main]
+    branches: [master]
   pull_request:
 
 concurrency:
