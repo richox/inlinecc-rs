@@ -224,7 +224,7 @@ impl InlineCCEngine {
         self.compile_from(source, "<source>")
     }
 
-    /// Like [`compile`], with a file name for the source: `#include "…"`
+    /// Like [`InlineCCEngine::compile`], with a file name for the source: `#include "…"`
     /// resolves relative to that file's directory.
     pub fn compile_from(&mut self, source: &str, name: &str) -> Result<()> {
         let preprocessed = self.preprocess(source, name)?;
